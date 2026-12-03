@@ -217,9 +217,9 @@ static void test_wheel(int type, int automatic)
             assert(rich4_god_money_update(&session, now, &session.audio_events, &events));
         }
         assert(wheel->phase == 1);
-        rich4_god_money_stop(&session);
+        rich4_god_money_stop(&session, now);
     } else {
-        rich4_god_money_stop(&session);
+        rich4_god_money_stop(&session, now);
         assert(wheel->phase == 1);
     }
     before = session.state;
@@ -242,6 +242,23 @@ static void test_wheel(int type, int automatic)
         button_sound += audio.type == RICH4_AUDIO_EVENT_OK;
     }
     assert(spinning == 1 && stop_sound == 1 && button_sound == 1);
+
+    /* Repeat the same clock and input across a timer wrap, with no intermediate draws. */
+    uint32_t start = UINT32_MAX - 500u;
+    uint32_t finish = start + (now - 100u);
+    int expected_amount = wheel->amount;
+    setup(); attach(type);
+    session.state.players[0].is_ai = automatic;
+    rich4_god_money_begin(&session, start, &session.audio_events);
+    if (!automatic) rich4_god_money_stop(&session, start + 1500u);
+    assert(rich4_god_money_update(&session, finish - 1u, &session.audio_events, &events));
+    assert(session.state.players[0].cash == 20000 && wheel->amount == expected_amount);
+    assert(!rich4_god_money_update(&session, finish, &session.audio_events, &events));
+    assert(memcmp(&session.state, &before, sizeof(before)) == 0);
+    assert(rich4_audio_event_pop(&session.audio_events, &audio) && audio.type == RICH4_AUDIO_EVENT_ROULETTE);
+    assert(rich4_audio_event_pop(&session.audio_events, &audio) && audio.type == RICH4_AUDIO_EVENT_OK);
+    assert(rich4_audio_event_pop(&session.audio_events, &audio) && audio.type == RICH4_AUDIO_EVENT_ROULETTE_STOP);
+    assert(!rich4_audio_event_pop(&session.audio_events, &audio));
 }
 
 int main(void)

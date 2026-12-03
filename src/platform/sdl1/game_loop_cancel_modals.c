@@ -27,7 +27,7 @@ int game_handle_cancel_modals(GameCancelModalsContext *context)
     }
     if (context->app_state == RICH4_SCENE_GAME &&
         rich4_presentation_god_owns_frame(&context->session->presentation)) {
-        rich4_god_money_stop(context->session);
+        rich4_god_money_stop(context->session, rich4_sdl1_ticks());
         context->cursor->cancel_pressed = 0;
         return 1;
     }

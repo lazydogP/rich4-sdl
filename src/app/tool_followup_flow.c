@@ -137,39 +137,35 @@ int rich4_tool_followup_update_placement(
         distance = rich4_int_sqrt_floor((long)dx * dx + (long)dy * dy);
         /* 0x40E740..0x40E754: truncate(distance * 0.125 + 1). */
         animation->frame_count = distance > 0 ? distance / 8 + 1 : 0;
-        if (animation->frame_count && animation->until) {
-            /* Resume a format 4..12 flight on its serialized timeline. */
-            uint32_t flight_end = animation->until - 100u;
-            if ((int32_t)(now - flight_end) >= 0) animation->frame = -1;
-            else {
-                animation->frame = 1 + (int)((now - animation->started) / 24u);
-                if (animation->frame > animation->frame_count)
-                    animation->frame = animation->frame_count;
-                animation->started = now;
+        if (animation->frame_count > 0) {
+            if (animation->until) {
+                /* Formats 4..12 saved both endpoints of the timeline but no frame count. */
+                uint32_t duration = animation->until - animation->started;
+                if (duration >= RICH4_TOOL_PLACEMENT_HOLD_MS + RICH4_TOOL_PLACEMENT_FRAME_MS)
+                    animation->frame_count = (duration - RICH4_TOOL_PLACEMENT_HOLD_MS) /
+                                             RICH4_TOOL_PLACEMENT_FRAME_MS;
+            } else {
+                animation->until = animation->started +
+                    (uint32_t)animation->frame_count * RICH4_TOOL_PLACEMENT_FRAME_MS +
+                    RICH4_TOOL_PLACEMENT_HOLD_MS;
             }
-        } else if (animation->frame_count) {
-            animation->frame = 1;
-            animation->started = now;
-            animation->until = now + 24u * animation->frame_count + 100u;
         }
     }
-    if (animation->frame > 0) {
-        if (now - animation->started >= 24u) {
-            animation->started = now;
-            if (animation->frame == animation->frame_count) {
-                animation->frame = -1;
-                animation->until = now + 100u;
-            } else {
-                animation->frame++;
-                animation->until = now + 24u * (animation->frame_count - animation->frame + 1) + 100u;
-            }
-        }
-        if (animation->frame > 0) {
+    if (animation->frame_count > 0) {
+        uint32_t flight_end = animation->until - RICH4_TOOL_PLACEMENT_HOLD_MS;
+        if ((int32_t)(now - flight_end) < 0) {
+            uint32_t flight_start = flight_end -
+                (uint32_t)animation->frame_count * RICH4_TOOL_PLACEMENT_FRAME_MS;
+            uint32_t elapsed = (int32_t)(now - flight_start) < 0 ? 0u : now - flight_start;
+            uint32_t completed_frames = elapsed / RICH4_TOOL_PLACEMENT_FRAME_MS;
+            animation->frame = 1 + (int)completed_frames;
+            animation->started = flight_start + completed_frames * RICH4_TOOL_PLACEMENT_FRAME_MS;
             float t = (float)animation->frame / animation->frame_count;
             object->world_x = animation->from_x + (animation->to_x - animation->from_x) * t;
             object->world_y = animation->from_y + (animation->to_y - animation->from_y) * t;
             return 1;
         }
+        animation->frame = -1;
     }
     object->world_x = (float)animation->to_x;
     object->world_y = (float)animation->to_y;

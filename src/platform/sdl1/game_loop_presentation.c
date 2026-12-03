@@ -293,6 +293,8 @@ int game_update_god_presentation(
             rich4_god_money_begin(session, now, audio_events);
         active = rich4_god_money_update(session, now, audio_events, &events);
         rich4_bankruptcy_capture_events(session, &events, now);
+        if (god->money.active && rich4_presentation_god_owns_frame(&session->presentation))
+            rich4_sdl1_wake_at(god->money.next_tick);
         game_session_audio_flush(session, audio);
         return active;
     }

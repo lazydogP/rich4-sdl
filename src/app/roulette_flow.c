@@ -129,11 +129,12 @@ static void roulette_stop(
         roulette->deceleration_cycles = 0;
         roulette->deceleration_last_tick = 0;
         roulette->delay = RICH4_ROULETTE_TICK_MS;
-        roulette->next_tick = now + RICH4_ROULETTE_TICK_MS;
         rich4_roulette_emit(audio_events, RICH4_AUDIO_EVENT_OK, 0);
     } else if (roulette->phase == RICH4_ROULETTE_LANDED) {
         /* State 6 still passes through the original 36ms timer gate. */
-        roulette->finish_until = now + RICH4_ROULETTE_TICK_MS;
+        int32_t remaining = (int32_t)(roulette->finish_until - now);
+        if (remaining > RICH4_ROULETTE_TICK_MS)
+            roulette->finish_until = now + 1u + (remaining - 1) % RICH4_ROULETTE_TICK_MS;
     }
 }
 
@@ -141,7 +142,9 @@ void rich4_roulette_stop(
     GameSession *session, uint32_t now, Rich4AudioEventQueue *audio_events)
 {
     /* 0x43FA76 accepts input only for an awake human player. */
-    if (session == NULL || session->presentation.facility_roulette.automatic) return;
+    if (session == NULL || !session->presentation.facility_roulette.active ||
+        session->presentation.facility_roulette.automatic) return;
+    rich4_roulette_update(session, now, audio_events);
     roulette_stop(session, now, audio_events);
 }
 
@@ -194,34 +197,23 @@ static void rich4_roulette_finish(
     }
 }
 
-int rich4_roulette_update(
-    GameSession *session, uint32_t now, Rich4AudioEventQueue *audio_events)
+static void advance_roulette_tick(
+    GameSession *session, uint32_t tick, Rich4AudioEventQueue *audio_events)
 {
-    GameFacilityRoulettePresentationState *roulette;
-
-    if (session == NULL || !session->presentation.facility_roulette.active)
-        return 0;
-    roulette = &session->presentation.facility_roulette;
-    if (roulette->phase == RICH4_ROULETTE_LANDED) {
-        if ((int32_t)(now - roulette->finish_until) >= 0)
-            rich4_roulette_finish(session, now, audio_events);
-        return session->presentation.facility_roulette.active ||
-               session->presentation.insurance.count > 0;
-    }
-    if ((int32_t)(now - roulette->next_tick) < 0) return 1;
+    GameFacilityRoulettePresentationState *roulette = &session->presentation.facility_roulette;
+    roulette->next_tick = tick + RICH4_ROULETTE_TICK_MS;
     roulette->tick_count++;
     if (roulette->phase == RICH4_ROULETTE_SPINNING) {
         /* 0x43F869 switches to state 2 before the fortieth spin step. */
         if (roulette->automatic && roulette->tick_count >= 40) {
-            roulette_stop(session, now, audio_events);
+            roulette_stop(session, tick, audio_events);
             roulette->deceleration_stage = 1;
             roulette->deceleration_cycles = 3;
-            return 1;
+            return;
         }
         roulette->slot = (roulette->slot + 1) % 12;
         roulette->initial_frame_pending = 0;
         roulette->steps++;
-        roulette->next_tick = now + RICH4_ROULETTE_TICK_MS;
     } else {
         /* The first deceleration tick is original state 2: it only seeds
          * the stage/cycle counters.  Subsequent state-3 ticks advance one
@@ -231,11 +223,9 @@ int rich4_roulette_update(
             roulette->deceleration_cycles = 3;
             roulette->deceleration_last_tick = roulette->tick_count;
             roulette->delay = RICH4_ROULETTE_TICK_MS;
-            roulette->next_tick = now + RICH4_ROULETTE_TICK_MS;
         } else {
             int elapsed = roulette->tick_count -
                 roulette->deceleration_last_tick;
-            roulette->next_tick = now + RICH4_ROULETTE_TICK_MS;
             if (elapsed == roulette->deceleration_stage) {
                 roulette->slot = (roulette->slot + 1) % 12;
                 roulette->initial_frame_pending = 0;
@@ -253,7 +243,7 @@ int rich4_roulette_update(
                         roulette->mode, roulette->slot);
                     if (roulette->outcome >= 0) {
                         roulette->phase = RICH4_ROULETTE_LANDED;
-                        roulette->finish_until = now +
+                        roulette->finish_until = tick +
                             RICH4_ROULETTE_LANDED_TICKS *
                             RICH4_ROULETTE_TICK_MS;
                         rich4_roulette_emit(
@@ -264,5 +254,19 @@ int rich4_roulette_update(
             }
         }
     }
-    return 1;
+}
+
+int rich4_roulette_update(
+    GameSession *session, uint32_t now, Rich4AudioEventQueue *audio_events)
+{
+    if (session == NULL || !session->presentation.facility_roulette.active) return 0;
+    GameFacilityRoulettePresentationState *roulette = &session->presentation.facility_roulette;
+    while (roulette->phase != RICH4_ROULETTE_LANDED &&
+           (int32_t)(now - roulette->next_tick) >= 0)
+        advance_roulette_tick(session, roulette->next_tick, audio_events);
+
+    if (roulette->phase == RICH4_ROULETTE_LANDED &&
+        (int32_t)(now - roulette->finish_until) >= 0)
+        rich4_roulette_finish(session, now, audio_events);
+    return roulette->active || session->presentation.insurance.count > 0;
 }

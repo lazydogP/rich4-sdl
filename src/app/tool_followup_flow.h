@@ -11,6 +11,11 @@
 #include "data/map_data.h"
 #include "view/game_view_model.h"
 
+enum {
+    RICH4_TOOL_PLACEMENT_FRAME_MS = 24,
+    RICH4_TOOL_PLACEMENT_HOLD_MS = 100
+};
+
 typedef struct Rich4ToolRobotUpdate {
     int active;
     int stopped;

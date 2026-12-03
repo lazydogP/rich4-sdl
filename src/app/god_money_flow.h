@@ -7,7 +7,7 @@
 void rich4_god_money_begin(GameSession *session, uint32_t now,
                             Rich4AudioEventQueue *audio_events);
 /* 0x43F23E consumes any key-up or either mouse-button release. */
-void rich4_god_money_stop(GameSession *session);
+void rich4_god_money_stop(GameSession *session, uint32_t now);
 int rich4_god_money_update(GameSession *session, uint32_t now,
                             Rich4AudioEventQueue *audio_events,
                             GameEventQueue *events);

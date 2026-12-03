@@ -15,6 +15,7 @@
 #include "platform/sdl1/game_loop_turns.h"
 #include "platform/sdl1/game_route_api.h"
 #include "platform/sdl1/game_scene_view_builder.h"
+#include "platform/sdl1/runtime.h"
 
 static const MapData *game_tool_followup_map(
     const GamePreviewAssets *assets, const NewGameSettings *settings)
@@ -41,6 +42,13 @@ int game_tool_followup_update_placement(
         viewport = &scene.game.viewport;
     int active = rich4_tool_followup_update_placement(
         session, viewport, now, audio_events);
+    if (active) {
+        const GameToolPlacementAnimation *placement = &session->presentation.tool_placement_animation;
+        if (placement->frame > 0)
+            rich4_sdl1_wake_at(placement->started + RICH4_TOOL_PLACEMENT_FRAME_MS);
+        else if (placement->frame == -1)
+            rich4_sdl1_wake_at(placement->until);
+    }
     game_session_audio_flush(session, audio);
     return active;
 }

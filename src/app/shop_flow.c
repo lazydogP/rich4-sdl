@@ -571,9 +571,9 @@ int rich4_shop_update(GameSession *session, uint32_t now, int speech_playing,
         shop->phase = resume;
         goto finish;
     }
-    if (shop->phase == RICH4_SHOP_SLIDE_IN) {
-        if ((int32_t)(now - shop->next_tick) < 0) goto finish;
-        shop->next_tick = now + 50;
+    while (shop->phase == RICH4_SHOP_SLIDE_IN &&
+           (int32_t)(now - shop->next_tick) >= 0) {
+        shop->next_tick += 50;
         if (shop->left_x < 5) shop->left_x += shop->left_velocity;
         if (shop->inventory_x > 227) shop->inventory_x -= shop->inventory_velocity;
         shop->left_velocity -= 3;

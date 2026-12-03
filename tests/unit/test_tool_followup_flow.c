@@ -85,6 +85,41 @@ int main(void)
     flight->to_y = flight->from_y;
     assert(!rich4_tool_followup_update_placement(&session, &viewport, 300, NULL));
 
+    /* Irregular rendering, including a late first update and a tick wrap. */
+    for (int tool = 2; tool <= 3; ++tool) {
+        command.subject.id = tool;
+        start = UINT32_MAX - 50u;
+        assert(rich4_tool_followup_begin_placement(&session, &command, &event, start));
+        flight->debit_player_plus_one = 1;
+        session.state.players[0].tool_inventory[tool] = 1;
+        assert(rich4_tool_followup_update_placement(&session, &viewport, start + 40u, &audio_events));
+        assert(flight->frame == 2 && flight->started == start + 24u);
+        uint32_t landing = start + 24u * flight->frame_count;
+        assert(flight->until == landing + 100u);
+        assert(rich4_tool_followup_update_placement(&session, &viewport, start + 97u, &audio_events));
+        assert(flight->frame == 5 && flight->started == start + 96u);
+        float t = 5.0f / flight->frame_count;
+        assert(session.presentation.dynamic_objects[16].world_x ==
+               flight->from_x + (flight->to_x - flight->from_x) * t);
+        assert(rich4_tool_followup_update_placement(&session, &viewport, landing + 99u, &audio_events));
+        assert(flight->frame == -1 && session.presentation.dynamic_objects[16].world_x == flight->to_x);
+        assert(session.state.players[0].tool_inventory[tool] == 1);
+        assert(!rich4_audio_event_pop(&audio_events, &audio_event));
+        assert(!rich4_tool_followup_update_placement(&session, &viewport, landing + 100u, &audio_events));
+        assert(!rich4_tool_followup_update_placement(&session, &viewport, landing + 160u, &audio_events));
+        assert(session.state.players[0].tool_inventory[tool] == 0);
+        assert(rich4_audio_event_pop(&audio_events, &audio_event));
+        assert(audio_event.type == RICH4_AUDIO_EVENT_TOOL_PLACEMENT && audio_event.value == tool);
+        assert(!rich4_audio_event_pop(&audio_events, &audio_event));
+    }
+
+    /* A pre-frame-count save carries its original duration in the deadline. */
+    assert(rich4_tool_followup_begin_placement(&session, &command, &event, 1000));
+    flight->until = 1000u + 12u * 24u + 100u;
+    assert(rich4_tool_followup_update_placement(&session, &viewport, 1075, NULL));
+    assert(flight->frame_count == 12 && flight->frame == 4 && flight->started == 1072);
+    assert(!rich4_tool_followup_update_placement(&session, &viewport, 1500, NULL));
+
     session.state.tool_robot.active = 1;
     session.state.tool_robot.node = 1;
     session.state.tool_robot.next_node = 2;

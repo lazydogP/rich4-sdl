@@ -56,17 +56,20 @@ int main(void)
     assert(rich4_audio_event_pop(&audio_events, &audio_event));
     assert(audio_event.type == RICH4_AUDIO_EVENT_ROULETTE);
 
+    int initial_slot = session.presentation.facility_roulette.slot;
     rich4_roulette_stop(&session, 1100, &audio_events);
+    assert(session.presentation.facility_roulette.slot == (initial_slot + 2) % 12);
     assert(session.presentation.facility_roulette.phase ==
            RICH4_ROULETTE_DECELERATING);
     assert(session.presentation.facility_roulette.initial_frame_pending == 0);
     assert(rich4_audio_event_pop(&audio_events, &audio_event));
     assert(audio_event.type == RICH4_AUDIO_EVENT_OK);
 
-    assert(rich4_roulette_update(&session, 1136, &audio_events));
+    assert(session.presentation.facility_roulette.next_tick == 1108);
+    assert(rich4_roulette_update(&session, 1108, &audio_events));
     assert(session.presentation.facility_roulette.steps == 0);
     assert(session.presentation.facility_roulette.deceleration_stage == 1);
-    assert(rich4_roulette_update(&session, 1172, &audio_events));
+    assert(rich4_roulette_update(&session, 1144, &audio_events));
     assert(session.presentation.facility_roulette.steps == 1);
 
     /* 0x43F7C6 indexes the 4x12 byte table by mode then slot.  Exercise
@@ -145,10 +148,14 @@ int main(void)
     assert(rich4_roulette_update(&session, 217, &audio_events));
     assert(session.presentation.facility_roulette.phase ==
            RICH4_ROULETTE_LANDED);
-    assert(session.presentation.facility_roulette.finish_until == 217 + 40 * 36);
+    assert(session.presentation.facility_roulette.finish_until == 216 + 40 * 36);
     assert(rich4_audio_event_pop(&audio_events, &audio_event));
     assert(audio_event.type == RICH4_AUDIO_EVENT_ROULETTE_STOP);
     assert(!rich4_audio_event_pop(&audio_events, &audio_event));
+    rich4_roulette_stop(&session, 270, &audio_events);
+    assert(session.presentation.facility_roulette.finish_until == 288);
+    rich4_roulette_stop(&session, 280, &audio_events);
+    assert(session.presentation.facility_roulette.finish_until == 288);
 
     memset(&session, 0, sizeof(session));
     event = rich4_game_event_facility_roulette_request(
@@ -187,6 +194,22 @@ int main(void)
         assert(session.presentation.facility_roulette.phase == RICH4_ROULETTE_DECELERATING);
         assert(session.presentation.facility_roulette.deceleration_stage == 1);
         assert(session.presentation.facility_roulette.steps == 0);
+    }
+    /* Sparse and regular draws cross automatic stop and land on the same tick. */
+    const uint32_t start = UINT32_MAX - 700;
+    GameFacilityRoulettePresentationState reference;
+    for (int pass = 0; pass < 2; ++pass) {
+        session.state.ai_rng_state = 42;
+        rich4_roulette_begin(&session, &event, start, &audio_events);
+        if (pass == 0) {
+            for (int tick = 1; tick <= 90; ++tick)
+                assert(rich4_roulette_update(&session, start + tick * 36u, &audio_events));
+            reference = session.presentation.facility_roulette;
+            assert(reference.phase == RICH4_ROULETTE_LANDED);
+        } else {
+            assert(rich4_roulette_update(&session, start + 90u * 36u + 7u, &audio_events));
+            assert(memcmp(&reference, &session.presentation.facility_roulette, sizeof(reference)) == 0);
+        }
     }
     puts("app roulette flow: ok");
     return 0;

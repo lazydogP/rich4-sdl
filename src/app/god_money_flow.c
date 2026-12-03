@@ -32,16 +32,6 @@ void rich4_god_money_begin(GameSession *session, uint32_t now,
     rich4_audio_event_emit(audio_events, RICH4_AUDIO_EVENT_ROULETTE, 1, 0);
 }
 
-void rich4_god_money_stop(GameSession *session)
-{
-    GameGodMoneyPresentationState *wheel;
-    if (session == NULL || !session->presentation.god_acquisition.active)
-        return;
-    wheel = &session->presentation.god_acquisition.money;
-    if (wheel->active && !wheel->automatic && wheel->phase == 1)
-        wheel->phase = 2;
-}
-
 /* Literal state/counter order from 0x43EF3E. The current digit's odd/even
  * frame determines when deceleration starts; the higher digits keep rolling. */
 static int advance_digits(GameGodMoneyPresentationState *wheel,
@@ -108,20 +98,11 @@ static int settle_money(GameSession *session, GameEventQueue *events)
     return 1;
 }
 
-int rich4_god_money_update(GameSession *session, uint32_t now,
-                            Rich4AudioEventQueue *audio_events,
-                            GameEventQueue *events)
+static void advance_money_tick(GameSession *session, Rich4AudioEventQueue *audio_events)
 {
-    GameGodAcquisitionPresentationState *god;
-    GameGodMoneyPresentationState *wheel;
+    GameGodMoneyPresentationState *wheel = &session->presentation.god_acquisition.money;
     int digit;
-    if (session == NULL || events == NULL) return 0;
-    god = &session->presentation.god_acquisition;
-    wheel = &god->money;
-    if (!god->active || !wheel->active) return 0;
-    if (!rich4_presentation_god_owns_frame(&session->presentation)) return 1;
-    if ((int32_t)(now - wheel->next_tick) < 0) return 1;
-    wheel->next_tick = now + GOD_MONEY_TICK_MS;
+    wheel->next_tick += GOD_MONEY_TICK_MS;
     if (wheel->phase < 3 && wheel->ticks % 10 == 0) {
         Rich4Rng rng;
         rng.state = session->state.ai_rng_state;
@@ -171,16 +152,46 @@ int rich4_god_money_update(GameSession *session, uint32_t now,
     case 9:
         if (wheel->ticks >= 40) wheel->phase = 10;
         break;
-    case 10:
-        /* Settlement happens after the result's 40-tick hold. Retain the
-         * pending state on a full output queue so no money is lost. */
-        if (!settle_money(session, events)) return 1;
-        god->money_pending = 0;
-        wheel->active = 0;
-        god->active = 0;
-        return 0;
-    default:
+    }
+}
+
+static void advance_money_wheel(GameSession *session, uint32_t now, Rich4AudioEventQueue *audio_events)
+{
+    GameGodMoneyPresentationState *wheel = &session->presentation.god_acquisition.money;
+    while (wheel->phase >= 1 && wheel->phase < 10 && (int32_t)(now - wheel->next_tick) >= 0)
+        advance_money_tick(session, audio_events);
+}
+
+void rich4_god_money_stop(GameSession *session, uint32_t now)
+{
+    if (session == NULL || !rich4_presentation_god_owns_frame(&session->presentation)) return;
+    GameGodMoneyPresentationState *wheel = &session->presentation.god_acquisition.money;
+    if (wheel->active && !wheel->automatic && wheel->phase == 1) {
+        /* Apply elapsed spinning ticks before the input starts deceleration. */
+        advance_money_wheel(session, now, NULL);
+        wheel->phase = 2;
+    }
+}
+
+int rich4_god_money_update(GameSession *session, uint32_t now,
+                            Rich4AudioEventQueue *audio_events,
+                            GameEventQueue *events)
+{
+    if (session == NULL || events == NULL) return 0;
+    GameGodAcquisitionPresentationState *god = &session->presentation.god_acquisition;
+    GameGodMoneyPresentationState *wheel = &god->money;
+    if (!god->active || !wheel->active) return 0;
+    if (!rich4_presentation_god_owns_frame(&session->presentation)) return 1;
+    advance_money_wheel(session, now, audio_events);
+    if (wheel->phase != 10 || (int32_t)(now - wheel->next_tick) < 0) return 1;
+
+    /* Yield after each settlement attempt so queued bankruptcy events can run. */
+    if (!settle_money(session, events)) {
+        wheel->next_tick = now + GOD_MONEY_TICK_MS;
         return 1;
     }
-    return 1;
+    god->money_pending = 0;
+    wheel->active = 0;
+    god->active = 0;
+    return 0;
 }

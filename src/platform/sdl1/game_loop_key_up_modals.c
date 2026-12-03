@@ -25,7 +25,7 @@ static void god_release_input(GameSession *session)
         !god->arrival_speech_phase && god->message_visible == RICH4_GOD_MESSAGE_MAIN)
         god->until = rich4_sdl1_ticks();
     else
-        rich4_god_money_stop(session);
+        rich4_god_money_stop(session, rich4_sdl1_ticks());
 }
 
 void game_handle_key_up_modals(GameKeyUpModalsContext *context)

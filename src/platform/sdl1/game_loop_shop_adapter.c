@@ -23,6 +23,8 @@ int game_update_shop_visit(GameSession *session, Rich4Audio *audio, Uint32 now)
     Rich4AudioEventQueue *events = rich4_app_session_audio_borrow(session);
     int active = rich4_shop_update(
         session, now, rich4_audio_speech_playing(audio), events);
+    if (active && session->presentation.shop_visit.phase == RICH4_SHOP_SLIDE_IN)
+        rich4_sdl1_wake_at(session->presentation.shop_visit.next_tick);
     game_session_audio_flush(session, audio);
     return active;
 }
