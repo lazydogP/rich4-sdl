@@ -105,56 +105,45 @@ class PortMasterPackageTests(unittest.TestCase):
             self.assertNotIn(b'\r', (port / 'Rich4 SDL.sh').read_bytes())
 
     @unittest.skipIf(os.name == 'nt', 'Bash launch simulation runs in the Linux/WSL check')
-    def test_launcher_checks_requirements_and_retains_exit_status_with_cleanup(self):
-        for architecture, font, data, expected in (('armhf', False, False, 1),
-                                                  ('aarch64', False, False, 1),
-                                                  ('aarch64', True, False, 1),
-                                                  ('aarch64', True, True, 7)):
-            with self.subTest(architecture=architecture, font=font, data=data):
-                with tempfile.TemporaryDirectory() as temporary:
-                    root = Path(temporary)
-                    game = root / 'ports/rich4'
-                    game.mkdir(parents=True)
-                    trace = root / 'trace'
-                    binary = game / 'rich4_sdl.aarch64'
-                    binary.write_text('#!/bin/sh\necho "game:$*" >> "$TEST_TRACE"\nexit 7\n')
-                    if font:
-                        path = game / 'assets/fonts/rich4.ttc'
-                        path.parent.mkdir(parents=True)
-                        path.write_bytes(b'user font')
-                    if data:
-                        path = game / 'assets/original/DATA.MKF'
-                        path.parent.mkdir(parents=True)
-                        path.write_bytes(b'user data')
-                    control = root / 'PortMaster/control.txt'
-                    control.parent.mkdir()
-                    control.write_text('CFW_NAME=rich4_unit_test\n'
-                        'get_controls() { directory="${TEST_ROOT#/}"; DEVICE_ARCH="$TEST_ARCH"; }\n'
-                        'pm_show_error() { echo "error:$*" >> "$TEST_TRACE"; }\n'
-                        'pm_finish() { echo finish >> "$TEST_TRACE"; }\n'
-                        'pm_platform_helper() { echo platform >> "$TEST_TRACE"; }\n'
-                        'fake_pad() { echo pad >> "$TEST_TRACE"; }\nGPTOKEYB=fake_pad\n')
-                    script = (ROOT / 'packaging/portmaster/Rich4 SDL.sh').read_text()
-                    launcher = game.parent / 'Rich4 SDL.sh'
-                    launcher.write_text(script)
-                    env = dict(os.environ, TEST_CONTROL=str(control), TEST_ROOT=str(root),
-                               TEST_TRACE=str(trace), TEST_ARCH=architecture,
-                               controlfolder=str(control.parent),
-                               XDG_DATA_HOME=str(root / 'xdg'))
-                    result = subprocess.run(['bash', str(launcher)], env=env,
-                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                            text=True, timeout=10)
-                    self.assertEqual(result.returncode, expected, result.stdout)
-                    events = trace.read_text()
-                    self.assertIn('finish', events)
-                    self.assertIn('error:', events)
-                    log = (game / 'log.txt').read_text()
-                    self.assertIn('Rich4 startup:', log)
-                    self.assertEqual('game:' in events, expected == 7)
-                    if expected == 7:
-                        self.assertIn('--data-dir ./assets/original', events)
-                        self.assertIn('platform', events)
-                        self.assertIn('Rich4 exit status: 7', log)
+    def test_launcher_follows_portmaster_template(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game = root / 'ports/rich4'
+            game.mkdir(parents=True)
+            trace = root / 'trace'
+            binary = game / 'rich4_sdl.aarch64'
+            binary.write_text(
+                '#!/bin/sh\n'
+                'echo "ld:$LD_LIBRARY_PATH" >> "$TEST_TRACE"\n'
+                'echo "game:$*" >> "$TEST_TRACE"\n'
+                'echo "game output"\n')
+            binary.chmod(0o755)
+            control = root / 'PortMaster/control.txt'
+            control.parent.mkdir()
+            control.write_text(
+                'CFW_NAME=rich4_unit_test\n'
+                'get_controls() { directory="${TEST_ROOT#/}"; DEVICE_ARCH="aarch64"; }\n'
+                'pm_finish() { echo finish >> "$TEST_TRACE"; }\n'
+                'pm_platform_helper() { echo "platform:$*" >> "$TEST_TRACE"; }\n'
+                'fake_pad() { echo "pad:$*" >> "$TEST_TRACE"; }\n'
+                'GPTOKEYB=fake_pad\n')
+            script = (ROOT / 'packaging/portmaster/Rich4 SDL.sh').read_text()
+            launcher = root / 'Rich4 SDL.sh'
+            launcher.write_text(script)
+            env = dict(os.environ, TEST_ROOT=str(root),
+                       TEST_TRACE=str(trace),
+                       XDG_DATA_HOME=str(root))
+            result = subprocess.run(['bash', str(launcher)], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    universal_newlines=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            events = trace.read_text()
+            self.assertIn(f'ld:{game}/libs.aarch64:', events)
+            self.assertIn('pad:rich4_sdl.aarch64 -c ./rich4.gptk', events)
+            self.assertIn(f'platform:{game}/rich4_sdl.aarch64', events)
+            self.assertIn('game:--data-dir ./assets/original --music-dir ./assets/music --font ./assets/fonts/rich4.ttc', events)
+            self.assertIn('finish', events)
+            self.assertEqual((game / 'log.txt').read_text(), 'game output\n')
 
 
 if __name__ == '__main__':

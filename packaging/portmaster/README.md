@@ -56,9 +56,8 @@ Card/tool button meanings follow the game's configured keyboard shortcuts.
 Saves: `ports/rich4/saves/`. Settings: `RICH4.CFG` and `RICH4-SDL.CFG` in
 `ports/rich4/`. Copy `RICH4-SDL.CFG.example` to `RICH4-SDL.CFG` only when needed.
 The launch log is `ports/rich4/log.txt`. Preserve these files on update.
-It records PortMaster discovery, detected firmware/architecture, libc version,
-loader/SDL errors and the game's exit status. If the payload directory itself
-is missing, the launcher instead writes `rich4-launch.log` beside the launch script.
+It captures game output and loader/SDL errors. The launcher locates the game
+at `/$directory/ports/rich4` using the storage path supplied by PortMaster.
 
 Current gameplay limitations are described in the included engine source README.
 Successful host/QEMU checks do not establish handheld display, sound, input,
